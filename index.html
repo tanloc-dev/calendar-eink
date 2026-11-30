@@ -1385,6 +1385,11 @@
                 <div style="font-size:10px; color:#71717A; margin-top:5px; line-height:1.35;">
                   * Với Google Drive: đặt file ở chế độ <strong>Bất kỳ ai có liên kết (Anyone with the link)</strong> rồi dán link chia sẻ vào đây.
                 </div>
+                                <div style="margin-top:8px; padding-top:8px; border-top:1px dashed #D4D4D8;">
+                  <label class="field-label" for="inp-batch-drive">Nhập nhanh nhiều link cùng lúc (mỗi dòng 1 bài)</label>
+                  <textarea id="inp-batch-drive" rows="3" class="inp" placeholder="Tên bài | Ca sĩ | Album | Link Google Drive&#10;Hoặc dán mỗi dòng 1 link Drive"></textarea>
+                  <button id="btn-batch-drive" type="button" class="btn-secondary" style="width:100%; margin-top:4px;">+ Nạp tất cả vào danh sách</button>
+                </div>
                 <div id="admin-url-tracks-list" style="margin-top:6px;"></div>
               </div>
 
@@ -1658,6 +1663,13 @@
 
     var STORAGE_KEY = "eink_desk_calendar_v2";
 
+    // GÁN SẴN DANH SÁCH NHẠC GOOGLE DRIVE TẠI ĐÂY (nếu muốn sửa trực tiếp trên GitHub):
+    // Mẫu: { name: "Tên bài", artist: "Ca sĩ", album: "Tên Album", url: "https://drive.google.com/file/d/FILE_ID/view" }
+    var DEFAULT_URL_TRACKS = [
+		{ name: "Phan Mạnh Quỳnh Live", artist: "Phan Mạnh Quỳnh", album: "Phan Mạnh Quỳnh", url: "https://drive.google.com/file/d/1TsRKwx4Wmbr2Og8pgYx4sBAZi0jCK8ru/view?usp=drive_link" },
+		{ name: "Quốc Thiên Live", artist: "Quốc Thiên", album: "Quốc Thiên", url: "https://drive.google.com/file/d/176WcGX6MuqYUhTto5SSZ7I2r3pgHxmRo/view?usp=drive_link" }
+	];
+
     var DEFAULT_TIMETABLE = {
       0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []
     };
@@ -1688,7 +1700,7 @@
       mediaMode: "local",
       youtubeUrl: "",
       youtubeSize: "compact",
-      urlTracks: [],
+      urlTracks: cloneObj(DEFAULT_URL_TRACKS),
       scene: "auto",
       animSpeed: "eink",
       quote: "Tập trung vào từng việc nhỏ, mỗi ngày một tiến bộ.",
@@ -3154,6 +3166,19 @@
         (curTr && curTr.gdriveId && useDrivePreview
           ? '<div class="yt-frame-wrap" style="margin-top:5px;"><iframe class="yt-iframe" height="68" src="https://drive.google.com/file/d/' + curTr.gdriveId + '/preview" allow="autoplay"></iframe></div>'
           : '') +
+        (hasTracks ? (
+          '<select id="sel-quick-track" style="width:100%; margin-top:5px; padding:3px 6px; font-size:10px; border:1px solid var(--eink-border); border-radius:5px; background:var(--eink-bg); color:var(--eink-ink);">' +
+          (function () {
+            var opts = "";
+            for (var si = 0; si < filteredIdx.length; si++) {
+              var tidx = filteredIdx[si];
+              var tobj = localTracks[tidx];
+              opts += '<option value="' + tidx + '"' + (tidx === currentTrackIdx ? ' selected' : '') + '>' + escapeHtml('[' + tobj.album + '] ' + tobj.name + (tobj.artist ? ' - ' + tobj.artist : '')) + '</option>';
+            }
+            return opts;
+          })() +
+          '</select>'
+        ) : '') +
         albumTabsHTML +
         drawerHTML;
 
@@ -3196,6 +3221,12 @@
         btnList.addEventListener("click", function () {
           showTrackDrawer = !showTrackDrawer;
           updateMediaUI();
+        });
+      }
+      var selQuick = mediaRootEl.querySelector("#sel-quick-track");
+      if (selQuick) {
+        selQuick.addEventListener("change", function (e) {
+          playLocalTrack(Number(e.target.value));
         });
       }
       mediaRootEl.querySelector("#eink-media-prog").addEventListener("input", function (e) {
@@ -3344,6 +3375,44 @@
       renderAdminUrlTracks();
       renderAllDisplays();
       showToast("Đã thêm bài hát vào Album " + album);
+    });
+
+    document.getElementById("btn-batch-drive").addEventListener("click", function () {
+      var raw = document.getElementById("inp-batch-drive").value || "";
+      var lines = raw.split(/\r?\n/);
+      var added = 0;
+      if (!config.urlTracks) config.urlTracks = [];
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].replace(/^\s+|\s+$/g, "");
+        if (!line) continue;
+        var parts = line.split("|");
+        var title = "", artist = "", album = "", url = "";
+        if (parts.length >= 4) {
+          title = parts[0].replace(/^\s+|\s+$/g, "");
+          artist = parts[1].replace(/^\s+|\s+$/g, "");
+          album = parts[2].replace(/^\s+|\s+$/g, "");
+          url = parts[3].replace(/^\s+|\s+$/g, "");
+        } else if (parts.length === 2) {
+          title = parts[0].replace(/^\s+|\s+$/g, "");
+          url = parts[1].replace(/^\s+|\s+$/g, "");
+        } else {
+          url = line;
+        }
+        if (!url) continue;
+        var gid = extractGDriveId(url);
+        if (!album) album = gid ? "Google Drive" : "Online / GitHub";
+        if (!title) title = gid ? ("Bài Drive " + (config.urlTracks.length + 1)) : (url.split("/").pop().replace(/\.[^/.]+$/, "") || "Bài hát");
+        config.urlTracks.push({ name: title, artist: artist, album: album, url: url });
+        added++;
+      }
+      if (!added) { showToast("Chưa thấy link hợp lệ"); return; }
+      document.getElementById("inp-batch-drive").value = "";
+      config.mediaMode = "local";
+      saveConfig();
+      syncUrlTracksToPlaylist();
+      renderAdminUrlTracks();
+      renderAllDisplays();
+      showToast("Đã nạp " + added + " bài hát vào danh sách!");
     });
 
     document.getElementById("admin-url-tracks-list").addEventListener("click", function (e) {
