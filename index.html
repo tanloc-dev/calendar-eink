@@ -1363,13 +1363,29 @@
                 <span class="field-label">Chọn bài hát từ máy</span>
                 <label class="btn-primary" style="display:block; text-align:center; cursor:pointer;">
                   + Chọn 1 hoặc nhiều file nhạc (MP3, M4A...)
-                  <input id="inp-audio-files" type="file" accept="audio/*" multiple class="hidden" />
+                  <input id="inp-audio-files" type="file" multiple class="hidden" />
                 </label>
                 <label class="btn-secondary" style="display:block; text-align:center; cursor:pointer; margin-top:5px;">
                   + Chọn cả Thư mục nhạc (PC / Android)
                   <input id="inp-audio-folder" type="file" webkitdirectory directory multiple class="hidden" />
                 </label>
                 <div id="admin-playlist-count" style="font-size:11px; color:#71717A; margin-top:6px;">Chưa có bài hát nào được chọn</div>
+                <div style="font-size:10px; color:#71717A; margin-top:4px; line-height:1.4;">
+                  * Trên iPod (iOS 9), bấm chọn file rồi chọn mục <strong>iCloud</strong> để lấy file MP3 trên iCloud Drive, hoặc dùng mục <strong>Link MP3 / GitHub</strong> bên dưới để tự phát không cần chọn tay.
+                </div>
+              </div>
+
+              <div class="field-group" style="padding:10px; border:1px solid #E4E4E7; border-radius:9px; background:#FAFAFA;">
+                <span class="field-label">Thêm nhạc Google Drive / Link MP3 (kiểu khoctham.us)</span>
+                <input id="inp-url-track-title" type="text" class="inp" placeholder="Tên bài hát..." style="margin-bottom:5px;" />
+                <input id="inp-url-track-artist" type="text" class="inp" placeholder="Ca sĩ (tùy chọn)..." style="margin-bottom:5px;" />
+                <input id="inp-url-track-album" type="text" class="inp" placeholder="Tên Album (VD: Nhạc Trịnh, Lofi...)" style="margin-bottom:5px;" />
+                <input id="inp-url-track-src" type="text" class="inp" placeholder="Dán link Google Drive (Anyone with link) hoặc .mp3" style="margin-bottom:6px;" />
+                <button id="btn-add-url-track" type="button" class="btn-primary" style="width:100%;">+ Thêm bài hát</button>
+                <div style="font-size:10px; color:#71717A; margin-top:5px; line-height:1.35;">
+                  * Với Google Drive: đặt file ở chế độ <strong>Bất kỳ ai có liên kết (Anyone with the link)</strong> rồi dán link chia sẻ vào đây.
+                </div>
+                <div id="admin-url-tracks-list" style="margin-top:6px;"></div>
               </div>
 
               <div class="field-group" style="padding:10px; border:1px solid #E4E4E7; border-radius:9px; background:#FAFAFA;">
@@ -1672,6 +1688,7 @@
       mediaMode: "local",
       youtubeUrl: "",
       youtubeSize: "compact",
+      urlTracks: [],
       scene: "auto",
       animSpeed: "eink",
       quote: "Tập trung vào từng việc nhỏ, mỗi ngày một tiến bộ.",
@@ -2286,6 +2303,7 @@
       document.getElementById("inp-media-mode").value = config.mediaMode;
       document.getElementById("inp-yt-url").value = config.youtubeUrl || "";
       document.getElementById("inp-yt-size").value = config.youtubeSize || "compact";
+      renderAdminUrlTracks();
       document.getElementById("chk-timetable").checked = config.showTimetable;
       document.getElementById("chk-cal-notes").checked = config.showCalNotes;
       var selKey = selectedDate.getDate() + "/" + (selectedDate.getMonth() + 1);
@@ -2811,6 +2829,7 @@
     var audioEl = null;
     var mediaRootEl = null;
     var ytLoadedId = "";
+    var useDrivePreview = false;
     var IDB_NAME = "eink_music_db_v1";
     var IDB_STORE = "tracks";
 
@@ -2819,6 +2838,15 @@
       var m = Math.floor(sec / 60);
       var r = Math.floor(sec % 60);
       return pad2(m) + ":" + pad2(r);
+    }
+
+    function extractGDriveId(url) {
+      if (!url) return "";
+      var m1 = url.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+      if (m1) return m1[1];
+      var m2 = url.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+      if (m2) return m2[1];
+      return "";
     }
 
     function extractYoutubeId(url) {
@@ -3008,11 +3036,19 @@
       });
       audioEl.addEventListener("play", updateMediaUI);
       audioEl.addEventListener("pause", updateMediaUI);
+      audioEl.addEventListener("error", function () {
+        var tr = localTracks[currentTrackIdx];
+        if (tr && tr.gdriveId && !useDrivePreview) {
+          useDrivePreview = true;
+          updateMediaUI();
+        }
+      });
       return audioEl;
     }
 
     function playLocalTrack(idx) {
       if (!localTracks.length) return;
+      useDrivePreview = false;
       currentTrackIdx = (idx + localTracks.length) % localTracks.length;
       var a = ensureAudioEl();
       var tr = localTracks[currentTrackIdx];
@@ -3112,8 +3148,12 @@
           '<button type="button" id="btn-m-play" class="media-btn is-primary">' + (isPlaying ? "❚❚ Dừng" : "▶ Phát") + '</button>' +
           '<button type="button" id="btn-m-next" class="media-btn">⏭</button>' +
           (hasTracks ? '<button type="button" id="btn-m-list" class="media-btn">' + (showTrackDrawer ? 'Ẩn DS' : 'Album (' + filteredIdx.length + ')') + '</button>' : '') +
-          '<label class="media-btn" style="float:right; margin-right:0;">+ Chọn nhạc<input id="inp-quick-audio" type="file" accept="audio/*" multiple class="hidden" /></label>' +
+          (curTr && curTr.gdriveId ? '<button type="button" id="btn-m-drv" class="media-btn">' + (useDrivePreview ? 'Audio' : 'Drive') + '</button>' : '') +
+          '<label class="media-btn" style="float:right; margin-right:0;">+ Chọn nhạc<input id="inp-quick-audio" type="file" multiple class="hidden" /></label>' +
         '</div>' +
+        (curTr && curTr.gdriveId && useDrivePreview
+          ? '<div class="yt-frame-wrap" style="margin-top:5px;"><iframe class="yt-iframe" height="68" src="https://drive.google.com/file/d/' + curTr.gdriveId + '/preview" allow="autoplay"></iframe></div>'
+          : '') +
         albumTabsHTML +
         drawerHTML;
 
@@ -3143,6 +3183,14 @@
         var pos = f.indexOf(currentTrackIdx);
         playLocalTrack(f[(pos + 1) % f.length]);
       });
+      var btnDrv = mediaRootEl.querySelector("#btn-m-drv");
+      if (btnDrv) {
+        btnDrv.addEventListener("click", function () {
+          useDrivePreview = !useDrivePreview;
+          if (useDrivePreview && audioEl) { try { audioEl.pause(); } catch (e) {} }
+          updateMediaUI();
+        });
+      }
       var btnList = mediaRootEl.querySelector("#btn-m-list");
       if (btnList) {
         btnList.addEventListener("click", function () {
@@ -3236,6 +3284,79 @@
       }
     }
 
+    function syncUrlTracksToPlaylist() {
+      var kept = [];
+      for (var i = 0; i < localTracks.length; i++) {
+        if (!localTracks[i].isUrl) kept.push(localTracks[i]);
+      }
+      var urls = config.urlTracks || [];
+      for (var j = 0; j < urls.length; j++) {
+        var rawUrl = urls[j].url || "";
+        var gid = extractGDriveId(rawUrl);
+        var playUrl = gid ? ("https://drive.google.com/uc?export=download&id=" + gid) : rawUrl;
+        kept.push({
+          name: urls[j].name || "Bài hát",
+          album: urls[j].album || (gid ? "Google Drive" : "Online / GitHub"),
+          artist: urls[j].artist || "",
+          url: playUrl,
+          gdriveId: gid,
+          isUrl: true
+        });
+      }
+      localTracks = kept;
+      var cntEl = document.getElementById("admin-playlist-count");
+      if (cntEl) cntEl.textContent = localTracks.length ? ("Đang có " + localTracks.length + " bài hát (" + (getAlbumList().length - 1) + " Album)") : "Chưa có bài hát nào";
+      updateMediaUI();
+    }
+
+    function renderAdminUrlTracks() {
+      var wrap = document.getElementById("admin-url-tracks-list");
+      if (!wrap) return;
+      var list = config.urlTracks || [];
+      if (!list.length) { wrap.innerHTML = ""; return; }
+      var out = "";
+      for (var i = 0; i < list.length; i++) {
+        out += '<div style="font-size:11px; padding:4px 6px; border:1px solid #E4E4E7; border-radius:6px; margin-bottom:4px; background:#fff; overflow:hidden;">' +
+          '<button type="button" data-del-url-track="' + i + '" style="float:right; border:0; background:#FEF2F2; color:#DC2626; font-size:10px; font-weight:700; border-radius:4px; padding:2px 6px; cursor:pointer;">Xóa</button>' +
+          '<div style="font-weight:700;">' + escapeHtml(list[i].name) + '</div>' +
+          '<div style="font-size:10px; color:#71717A;">' + escapeHtml(list[i].album) + '</div>' +
+        '</div>';
+      }
+      wrap.innerHTML = out;
+    }
+
+    document.getElementById("btn-add-url-track").addEventListener("click", function () {
+      var title = document.getElementById("inp-url-track-title").value.replace(/^\s+|\s+$/g, "");
+      var artist = document.getElementById("inp-url-track-artist").value.replace(/^\s+|\s+$/g, "");
+      var gid = extractGDriveId(document.getElementById("inp-url-track-src").value.replace(/^\s+|\s+$/g, ""));
+      var album = document.getElementById("inp-url-track-album").value.replace(/^\s+|\s+$/g, "") || (gid ? "Google Drive" : "Online / GitHub");
+      var url = document.getElementById("inp-url-track-src").value.replace(/^\s+|\s+$/g, "");
+      if (!url) { showToast("Hãy dán link Google Drive hoặc file .mp3"); return; }
+      if (!title) title = gid ? ("Track Drive " + ((config.urlTracks || []).length + 1)) : (url.split("/").pop().replace(/\.[^/.]+$/, "") || "Bài hát");
+      if (!config.urlTracks) config.urlTracks = [];
+      config.urlTracks.push({ name: title, artist: artist, album: album, url: url });
+      document.getElementById("inp-url-track-title").value = "";
+      document.getElementById("inp-url-track-artist").value = "";
+      document.getElementById("inp-url-track-src").value = "";
+      config.mediaMode = "local";
+      saveConfig();
+      syncUrlTracksToPlaylist();
+      renderAdminUrlTracks();
+      renderAllDisplays();
+      showToast("Đã thêm bài hát vào Album " + album);
+    });
+
+    document.getElementById("admin-url-tracks-list").addEventListener("click", function (e) {
+      var btn = findAttrEl(e.target || e.srcElement, "data-del-url-track");
+      if (!btn) return;
+      var idx = Number(btn.getAttribute("data-del-url-track"));
+      config.urlTracks.splice(idx, 1);
+      saveConfig();
+      syncUrlTracksToPlaylist();
+      renderAdminUrlTracks();
+      renderAllDisplays();
+    });
+
     document.getElementById("inp-audio-files").addEventListener("change", handleAudioFilesSelected);
     document.getElementById("inp-audio-folder").addEventListener("change", handleAudioFilesSelected);
     document.getElementById("inp-media-mode").addEventListener("change", function (e) {
@@ -3271,6 +3392,7 @@
     if (config.keepAwake) { enableWakeLock(false); }
     ensureWakeVideo();
     fetchOnlineQuotes();
+    syncUrlTracksToPlaylist();
     loadTracksFromIDB();
   </script>
 </body>
