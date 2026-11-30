@@ -1666,9 +1666,9 @@
     // GÁN SẴN DANH SÁCH NHẠC GOOGLE DRIVE TẠI ĐÂY (nếu muốn sửa trực tiếp trên GitHub):
     // Mẫu: { name: "Tên bài", artist: "Ca sĩ", album: "Tên Album", url: "https://drive.google.com/file/d/FILE_ID/view" }
     var DEFAULT_URL_TRACKS = [
-		{ name: "Phan Mạnh Quỳnh Live", artist: "Phan Mạnh Quỳnh", album: "Phan Mạnh Quỳnh", url: "https://drive.google.com/file/d/1TsRKwx4Wmbr2Og8pgYx4sBAZi0jCK8ru/view?usp=drive_link" },
-		{ name: "Quốc Thiên Live", artist: "Quốc Thiên", album: "Quốc Thiên", url: "https://drive.google.com/file/d/176WcGX6MuqYUhTto5SSZ7I2r3pgHxmRo/view?usp=drive_link" }
-	];
+      { name: "Phan Mạnh Quỳnh Live", artist: "Phan Mạnh Quỳnh", album: "Phan Mạnh Quỳnh", url: "https://drive.google.com/file/d/1TsRKwx4Wmbr2Og8pgYx4sBAZi0jCK8ru/view?usp=drive_link" },
+      { name: "Quốc Thiên Live", artist: "Quốc Thiên", album: "Quốc Thiên", url: "https://drive.google.com/file/d/176WcGX6MuqYUhTto5SSZ7I2r3pgHxmRo/view?usp=drive_link" }
+    ];
 
     var DEFAULT_TIMETABLE = {
       0: [], 1: [], 2: [], 3: [], 4: [], 5: [], 6: []
@@ -1721,6 +1721,9 @@
       var merged = extendObj(DEFAULT_CONFIG, incoming || {});
       if (!merged.timetable || typeof merged.timetable !== "object") {
         merged.timetable = cloneObj(DEFAULT_TIMETABLE);
+      }
+      if (!merged.urlTracks || !merged.urlTracks.length) {
+        merged.urlTracks = cloneObj(DEFAULT_URL_TRACKS);
       }
       return merged;
     }
@@ -3033,9 +3036,21 @@
       return res;
     }
 
+    function syncPlayButtonState() {
+      if (!mediaRootEl || !audioEl) return;
+      var btn = mediaRootEl.querySelector("#btn-m-play");
+      if (btn) btn.textContent = audioEl.paused ? "▶ Phát" : "❚❚ Dừng";
+      var tn = mediaRootEl.querySelector(".media-track-name");
+      var curTr = localTracks[currentTrackIdx];
+      if (tn && curTr) {
+        tn.textContent = (audioEl.paused ? "♫ " : "♪ ") + curTr.name + (curTr.artist ? " · " + curTr.artist : "");
+      }
+    }
+
     function ensureAudioEl() {
       if (audioEl) return audioEl;
       audioEl = new Audio();
+      audioEl.preload = "auto";
       audioEl.addEventListener("timeupdate", updateAudioProgressUI);
       audioEl.addEventListener("loadedmetadata", updateAudioProgressUI);
       audioEl.addEventListener("ended", function () {
@@ -3044,10 +3059,28 @@
           var pos = filtered.indexOf(currentTrackIdx);
           var nextIdx = filtered[(pos + 1) % filtered.length];
           playLocalTrack(nextIdx);
+        } else if (config.keepAwake && wakeVideoEl && wakeVideoEl.paused) {
+          try { wakeVideoEl.play(); } catch (e) {}
         }
       });
-      audioEl.addEventListener("play", updateMediaUI);
-      audioEl.addEventListener("pause", updateMediaUI);
+      audioEl.addEventListener("play", function () {
+        // Pause silent wake video on iOS/iPod so it doesn't chop/interrupt music playback
+        if (wakeVideoEl && !wakeVideoEl.paused) {
+          try { wakeVideoEl.pause(); } catch (e) {}
+        }
+        syncPlayButtonState();
+      });
+      audioEl.addEventListener("pause", function () {
+        if (config.keepAwake && wakeVideoEl && wakeVideoEl.paused && !audioEl.ended) {
+          try { wakeVideoEl.play(); } catch (e) {}
+        }
+        syncPlayButtonState();
+      });
+      audioEl.addEventListener("stalled", function () {
+        if (!audioEl.paused && audioEl.src) {
+          try { audioEl.play(); } catch (e) {}
+        }
+      });
       audioEl.addEventListener("error", function () {
         var tr = localTracks[currentTrackIdx];
         if (tr && tr.gdriveId && !useDrivePreview) {
@@ -3194,7 +3227,7 @@
         } else {
           a.pause();
         }
-        updateMediaUI();
+        syncPlayButtonState();
       });
       mediaRootEl.querySelector("#btn-m-prev").addEventListener("click", function () {
         var f = getFilteredTrackIndices();
